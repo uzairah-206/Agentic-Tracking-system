@@ -5,8 +5,9 @@
     <title>Agentic Command - Elite Multi-Stream</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
-        :root { --bg: #0f172a; --card: #1e293b; --accent: #38bdf8; --text: #f8fafc; --danger: #f43f5e; --success: #22c55e; }
+        :root { --bg: #0f172a; --card: #1e293b; --accent: #38bdf8; --text: #f8fafc; --danger: #f43f5e; --success: #22c55e; --terminal: #000000; }
         body { margin: 0; display: flex; height: 100vh; background: var(--bg); font-family: 'Inter', sans-serif; color: var(--text); overflow: hidden; }
         
         #map { flex-grow: 1; z-index: 1; background: #0b0f1a; }
@@ -17,55 +18,59 @@
         .session-input-group { padding: 20px; display: flex; gap: 8px; background: #111827; }
         
         input { flex-grow: 1; background: #0f172a; border: 1px solid #334155; color: white; padding: 12px; border-radius: 8px; outline: none; }
-        input:focus { border-color: var(--accent); }
-        
         .add-btn { background: var(--accent); color: #0f172a; border: none; padding: 0 20px; border-radius: 8px; cursor: pointer; font-weight: bold; }
 
         .session-list { padding: 15px; flex-grow: 1; overflow-y: auto; }
-        .session-item { background: #0f172a; margin-bottom: 12px; padding: 16px; border-radius: 12px; border-left: 4px solid var(--accent); animation: slideIn 0.3s ease-out; }
+        .session-item { background: #0f172a; margin-bottom: 12px; padding: 16px; border-radius: 12px; border-left: 4px solid var(--accent); }
         
-        @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
-
-        .session-item h4 { margin: 0 0 8px 0; font-family: monospace; font-size: 0.75em; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; }
-        .session-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
         .speed-badge { background: #334155; padding: 4px 10px; border-radius: 6px; font-weight: bold; color: var(--accent); font-size: 0.9em; }
         
-        .btn-group { display: flex; gap: 5px; }
-        .action-btn { flex: 1; background: none; border: 1px solid #475569; color: #94a3b8; font-size: 0.65em; padding: 6px; border-radius: 4px; cursor: pointer; transition: 0.2s; font-weight: bold; text-transform: uppercase; }
+        .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 10px; }
+        .action-btn { background: none; border: 1px solid #475569; color: #94a3b8; font-size: 0.65em; padding: 8px; border-radius: 4px; cursor: pointer; transition: 0.2s; font-weight: bold; text-transform: uppercase; }
         .action-btn:hover { border-color: var(--accent); color: var(--accent); }
-        .history-btn:hover { border-color: var(--success); color: var(--success); }
+        .intel-btn { grid-column: span 2; border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.1); }
+        .intel-btn:hover { background: var(--accent); color: #000; }
 
-        .delete-btn { color: #64748b; cursor: pointer; border: none; background: none; font-size: 1.5em; line-height: 1; }
-        .delete-btn:hover { color: var(--danger); }
+        /* Agent Terminal Styling */
+        .agent-terminal { padding: 15px; background: var(--terminal); font-family: monospace; font-size: 0.75rem; color: #4ade80; border-top: 2px solid #334155; height: 150px; overflow-y: auto; scroll-behavior: smooth; }
+        .log-entry { margin-bottom: 4px; border-left: 2px solid #166534; padding-left: 8px; }
+
+        /* Report Modal */
+        #reportOverlay { 
+            position: fixed; top:0; left:0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.85); z-index: 9999; display: none;
+            justify-content: center; align-items: center;
+        }
+        .report-content { 
+            background: var(--card); width: 80%; max-width: 700px; max-height: 80vh; 
+            padding: 40px; border-radius: 15px; border: 1px solid var(--accent);
+            overflow-y: auto; position: relative;
+        }
+        .report-content h1, h2 { color: var(--accent); }
+        .close-report { position: absolute; top: 20px; right: 20px; cursor: pointer; color: var(--danger); font-size: 20px; }
 
         .radar-dot { width: 12px; height: 12px; background: #38bdf8; border: 2px solid white; border-radius: 50%; position: relative; }
         .radar-dot::after { content: ''; position: absolute; top: -2px; left: -2px; width: 12px; height: 12px; border: 2px solid #38bdf8; border-radius: 50%; animation: pulse-ring 1.5s infinite; }
         @keyframes pulse-ring { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(4); opacity: 0; } }
 
-        .agent-terminal { padding: 15px; background: #000; font-family: monospace; font-size: 0.7rem; color: #4ade80; border-top: 1px solid #334155; height: 80px; overflow: hidden; }
-        .telemetry-hud {
-            position: absolute;
-            bottom: 20px;
-            left: 20px;
-            background: rgba(15, 23, 42, 0.9);
-            border: 1px solid #38bdf8;
-            padding: 15px;
-            border-radius: 10px;
-            color: #38bdf8;
-            font-family: 'Courier New', monospace;
-            z-index: 1000;
-            min-width: 200px;
-        }
-        .stat-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
-        .stat-value { color: #f8fafc; font-weight: bold; }
+        .telemetry-hud { position: absolute; bottom: 20px; left: 20px; background: rgba(15, 23, 42, 0.9); border: 1px solid #38bdf8; padding: 15px; border-radius: 10px; color: #38bdf8; font-family: monospace; z-index: 1000; min-width: 200px; }
     </style>
 </head>
 <body>
+
+    <div id="reportOverlay">
+        <div class="report-content">
+            <span class="close-report" onclick="document.getElementById('reportOverlay').style.display='none'">[ CLOSE ]</span>
+            <div id="markdown-body"></div>
+        </div>
+    </div>
+
     <div class="telemetry-hud" id="hud">
-    <div style="font-weight:bold; border-bottom:1px solid #38bdf8; margin-bottom:10px;">UNIT TELEMETRY</div>
-    <div class="stat-row"><span>VELOCITY:</span> <span class="stat-value" id="hud-speed">0.0 km/h</span></div>
-    <div class="stat-row"><span>STATUS:</span> <span class="stat-value" id="hud-status">WAITING...</span></div>
-    <div class="stat-row"><span>BREACH:</span> <span class="stat-value" id="hud-breach">CLEAR</span></div>
+        <div style="font-weight:bold; border-bottom:1px solid #38bdf8; margin-bottom:10px;">MISSION CONTROL TELEMETRY</div>
+        <div style="font-size: 0.8em; margin-bottom: 10px;" id="hud-sid">ID: NO_UNIT_SELECTED</div>
+        <div class="stat-row"><span>VELOCITY:</span> <span class="stat-value" id="hud-speed">0.0 km/h</span></div>
+        <div class="stat-row"><span>STATUS:</span> <span class="stat-value" id="hud-status">STANDBY</span></div>
+        <div class="stat-row"><span>BREACH:</span> <span class="stat-value" id="hud-breach">CLEAR</span></div>
     </div>
 
     <div id="map"></div>
@@ -73,36 +78,35 @@
     <div id="sidebar">
         <div class="header">
             <h2 style="margin:0;">Command Center</h2>
-            <p style="font-size: 0.7em; color: #64748b;">Persistent Intelligence Stream</p>
+            <p style="font-size: 0.7em; color: #64748b;">AI-POWERED INTELLIGENCE STREAM</p>
         </div>
 
         <div class="session-input-group">
-            <input type="text" id="sessionInput" placeholder="Session ID...">
-            <button class="add-btn" onclick="addSession()">ADD</button>
+            <input type="text" id="sessionInput" placeholder="Enter Target ID...">
+            <button class="add-btn" onclick="addSession()">DEPLOY</button>
         </div>
 
         <div id="sessionList" class="session-list"></div>
 
         <div class="agent-terminal" id="terminal">
-            <div id="terminal-content">> System Initialized...</div>
+            <div id="terminal-content">
+                <div class="log-entry">> Initializing Multi-Agent Systems...</div>
+                <div class="log-entry">> Ready for Mission Input.</div>
+            </div>
         </div>
     </div>
 
     <script>
         const map = L.map('map', { zoomControl: false }).setView([24.8607, 67.0011], 13);
         L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            attribution: '© OpenStreetMap contributors © CARTO',
-            subdomains: 'abcd',
-            maxZoom: 20
+            attribution: '© CARTO'
         }).addTo(map);
 
         const activeSessions = {};
 
-        // 1. AUTO-LOAD SESSIONS ON REFRESH
         window.onload = () => {
             const saved = JSON.parse(localStorage.getItem('agent_sessions') || '[]');
             saved.forEach(sid => addSession(sid));
-            log(`RECOVERY: ${saved.length} sessions restored.`);
         };
 
         function addSession(sidFromStorage = null) {
@@ -110,7 +114,7 @@
             const sid = sidFromStorage || input.value.trim();
             if (!sid || activeSessions[sid]) return;
 
-            // Persistent Storage Logic
+            // Persistent Storage
             if (!sidFromStorage) {
                 const saved = JSON.parse(localStorage.getItem('agent_sessions') || '[]');
                 if (!saved.includes(sid)) {
@@ -127,14 +131,15 @@
             item.id = `item-${sid}`;
             item.style.borderLeftColor = color;
             item.innerHTML = `
-                <h4>ID: ${sid}</h4>
-                <div class="session-info">
-                    <div class="speed-badge"><span id="speed-${sid}">0</span> km/h</div>
-                    <button class="delete-btn" onclick="removeSession('${sid}')">×</button>
+                <h4 style="margin:0; font-size: 0.7em; color:#94a3b8">UNIT: ${sid}</h4>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:5px;">
+                    <div class="speed-badge" id="speed-${sid}">0.0 km/h</div>
+                    <span style="color:#64748b; cursor:pointer" onclick="removeSession('${sid}')">×</span>
                 </div>
                 <div class="btn-group">
                     <button class="action-btn" onclick="focusSession('${sid}')">Focus</button>
-                    <button class="action-btn history-btn" onclick="loadHistory('${sid}')">Sync History</button>
+                    <button class="action-btn" onclick="loadHistory('${sid}')">Sync</button>
+                    <button class="action-btn intel-btn" onclick="generateReport('${sid}')">Generate Intel Report</button>
                 </div>
             `;
             document.getElementById('sessionList').prepend(item);
@@ -154,51 +159,68 @@
             ws.onmessage = (event) => {
                 const data = JSON.parse(event.data);
                 
-                // Update HUD elements
-                const speedKmh = (data.speed * 3.6).toFixed(1); // Convert m/s to km/h
-                document.getElementById('hud-speed').innerText = `${speedKmh} km/h`;
-                
-                const statusText = document.getElementById('hud-status');
-                statusText.innerText = "ACTIVE";
-                statusText.style.color = "#22c55e"; // Green
-
-                const breachText = document.getElementById('hud-breach');
-                if (data.alert === 'breach') {
-                    breachText.innerText = "CRITICAL";
-                    breachText.style.color = "#ef4444"; // Red
-                    document.body.style.boxShadow = "inset 0 0 50px #ef4444"; // Visual red alert
-                } else {
-                    breachText.innerText = "CLEAR";
-                    breachText.style.color = "#38bdf8";
-                    document.body.style.boxShadow = "none";
+                // Handle Agent Logs
+                if (data.type === 'agent_log') {
+                    log(`[AGENT]: ${data.message}`);
+                    return;
                 }
 
-                // Existing Map Logic
-                if (!data.lat || !data.lng) return;
-                const pos = [data.lat, data.lng];
-                marker.setLatLng(pos);
-                path.addLatLng(pos);
+                // Handle Final Report
+                if (data.type === 'final_report') {
+                    showReport(data.content);
+                    return;
+                }
+
+                // Handle Telemetry
+                if (data.lat && data.lng) {
+                    const pos = [data.lat, data.lng];
+                    marker.setLatLng(pos).setOpacity(1);
+                    path.addLatLng(pos);
+                    
+                    document.getElementById(`speed-${sid}`).innerText = `${(data.speed * 3.6).toFixed(1)} km/h`;
+                    updateHUD(sid, data);
+                }
             };
 
             activeSessions[sid] = { ws, marker, path, item };
-            
-            // Auto-sync history when adding
-            loadHistory(sid);
             if (!sidFromStorage) input.value = "";
         }
 
-        async function loadHistory(sid) {
-            try {
-                const response = await fetch(`/history/${sid}`);
-                const data = await response.json();
-                if (data.length > 0) {
-                    const points = data.map(p => [p.lat, p.lng]);
-                    activeSessions[sid].path.setLatLngs(points);
-                    const lastPos = points[points.length - 1];
-                    activeSessions[sid].marker.setLatLng(lastPos).setOpacity(1);
-                    log(`SYNC: ${data.length} points loaded for ${sid.substring(0,5)}`);
-                }
-            } catch (e) { log("ERR: History sync failed."); }
+        function generateReport(sid) {
+            if (activeSessions[sid]) {
+                log(`REQUEST: Initializing AI Intelligence for ${sid}...`);
+                activeSessions[sid].ws.send(JSON.stringify({ action: "generate_report" }));
+            }
+        }
+
+        function showReport(markdown) {
+            document.getElementById('markdown-body').innerHTML = marked.parse(markdown);
+            document.getElementById('reportOverlay').style.display = 'flex';
+            log("SUCCESS: Mission Report Generated.");
+        }
+
+        function updateHUD(sid, data) {
+            document.getElementById('hud-sid').innerText = `ID: ${sid}`;
+            document.getElementById('hud-speed').innerText = `${(data.speed * 3.6).toFixed(1)} km/h`;
+            
+            const breachText = document.getElementById('hud-breach');
+            if (data.alert === 'breach') {
+                breachText.innerText = "CRITICAL";
+                breachText.style.color = "#f43f5e";
+            } else {
+                breachText.innerText = "CLEAR";
+                breachText.style.color = "#38bdf8";
+            }
+        }
+
+        function log(msg) {
+            const terminal = document.getElementById('terminal');
+            const content = document.getElementById('terminal-content');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerText = `> ${msg}`;
+            content.appendChild(entry);
+            terminal.scrollTop = terminal.scrollHeight;
         }
 
         function focusSession(sid) {
@@ -211,29 +233,22 @@
                 map.removeLayer(activeSessions[sid].marker);
                 map.removeLayer(activeSessions[sid].path);
                 activeSessions[sid].item.remove();
-                
                 let saved = JSON.parse(localStorage.getItem('agent_sessions') || '[]');
                 saved = saved.filter(id => id !== sid);
                 localStorage.setItem('agent_sessions', JSON.stringify(saved));
-                
                 delete activeSessions[sid];
-                log(`TERMINATED: ${sid.substring(0,8)}`);
             }
         }
 
-        function log(msg) {
-            const content = document.getElementById('terminal-content');
-            content.innerHTML = `> ${msg}<br>` + content.innerHTML.split('<br>').slice(0, 2).join('<br>');
+        async function loadHistory(sid) {
+            const res = await fetch(`/history/${sid}`);
+            const data = await res.json();
+            if (data.length) {
+                const points = data.map(p => [p.lat, p.lng]);
+                activeSessions[sid].path.setLatLngs(points);
+                activeSessions[sid].marker.setLatLng(points[points.length-1]).setOpacity(1);
+            }
         }
-        // Add this near your map initialization
-        const restrictedZone = L.circle([24.85631, 67.04774], {
-            color: 'red',
-            fillColor: '#f03',
-            fillOpacity: 0.2,
-            radius: 100 // 100 meters
-        }).addTo(map);
-
-restrictedZone.bindPopup("RESTRICTED ZONE: AUTHORIZED ACCESS ONLY");
     </script>
 </body>
 </html>

@@ -1,62 +1,75 @@
 import os
-from crewai import Agent, Task, Crew, Process, LLM
-from langchain_core.tools import tool
 import psycopg2
 from dotenv import load_dotenv
+from crewai import Agent, Task, Crew, Process, LLM
+from crewai.tools import BaseTool
+from pydantic import Field
 
 load_dotenv()
 
-# --- THE FIX: Bridge to Groq ---
-# Ensure litellm is installed. The 'groq/' prefix requires it.
+# --- 1. LLM CONFIGURATION ---
+# Using the native LLM wrapper to satisfy internal requirements
 my_llm = LLM(
     model="groq/llama-3.3-70b-versatile",
     api_key=os.getenv("GROQ_API_KEY"),
     temperature=0
 )
 
-@tool("Fetch Target Telemetry")
-def fetch_telemetry(session_id: str) -> str:
-    """Queries the database for movement history and speeds."""
-    try:
-        conn = psycopg2.connect(os.getenv("DB_URL"))
-        cur = conn.cursor()
-        query = "SELECT speed, created_at FROM telemetry WHERE session_id = %s LIMIT 20"
-        cur.execute(query, (session_id,))
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        return f"Data: {rows}" if rows else "No data found."
-    except Exception as e:
-        return f"DB Error: {str(e)}"
+# --- 2. NATIVE CREWAI TOOL ---
+class TelemetryTool(BaseTool):
+    name: str = "Fetch_Target_Telemetry"
+    description: str = "Useful for fetching movement history and speeds of a target session ID."
 
-# Define Agents with the native LLM wrapper
+    def _run(self, session_id: str) -> str:
+        """This is the method CrewAI calls. It must be named _run"""
+        try:
+            conn = psycopg2.connect(os.getenv("DB_URL"))
+            cur = conn.cursor()
+            query = "SELECT speed, created_at FROM telemetry WHERE session_id = %s LIMIT 20"
+            cur.execute(query, (session_id,))
+            rows = cur.fetchall()
+            cur.close()
+            conn.close()
+            
+            if not rows:
+                return f"No data found for session {session_id}."
+            return f"Telemetry Data: {rows}"
+        except Exception as e:
+            return f"Database Error: {str(e)}"
+
+# Instantiate the tool object
+telemetry_tool = TelemetryTool()
+
+# --- 3. AGENT DEFINITION ---
 data_analyst = Agent(
     role='Geospatial Analyst',
-    goal='Analyze movements for anomalies.',
-    backstory='GIS specialist.',
+    goal='Analyze telemetry for movement anomalies and tactical patterns.',
+    backstory='Expert GIS specialist trained in identifying suspicious transit behavior.',
     llm=my_llm,
-    tools=[fetch_telemetry],
-    verbose=True
+    tools=[telemetry_tool],
+    verbose=True,
+    allow_delegation=False
 )
 
 tactical_scribe = Agent(
     role='Intelligence Officer',
-    goal='Write tactical debriefs.',
-    backstory='Military reporting expert.',
+    goal='Draft professional tactical debriefs in Markdown format.',
+    backstory='Specialist in military-grade executive summaries and mission reports.',
     llm=my_llm,
     verbose=True
 )
 
+# --- 4. EXECUTION LOGIC ---
 def generate_ai_debrief(session_id: str):
     analyze_task = Task(
-        description=f"Analyze telemetry for {session_id}.",
-        expected_output="Bullet points of movement facts.",
+        description=f"Analyze the telemetry for session {session_id}. Identify top speeds and loitering.",
+        expected_output="A list of tactical facts and movement anomalies.",
         agent=data_analyst
     )
     
     write_task = Task(
-        description="Write a 2-paragraph debrief based on the analysis.",
-        expected_output="Markdown report.",
+        description="Write a 2-paragraph mission debrief based on the analysis.",
+        expected_output="A Markdown formatted tactical report.",
         agent=tactical_scribe,
         context=[analyze_task]
     )
@@ -67,4 +80,5 @@ def generate_ai_debrief(session_id: str):
         process=Process.sequential
     )
 
-    return str(crew.kickoff())
+    result = crew.kickoff()
+    return str(result)

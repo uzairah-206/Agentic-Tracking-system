@@ -11,6 +11,9 @@ from datetime import datetime
 import math
 from agents import generate_ai_debrief  # Import the CrewAI function
 from dotenv import load_dotenv
+from fastapi.concurrency import run_in_threadpool
+import contextlib
+from agent_streamer import WebSocketWriter
 
 # Load the variables from .env into the system environment
 load_dotenv()
@@ -116,29 +119,39 @@ def save_to_db(session_id, data):
     finally:
         if conn:
             conn.close()
-# 2. Corrected WebSocket Loop
+
 @app.websocket("/ws/{session_id}")
 async def websocket_endpoint(websocket: WebSocket, session_id: str):
     await manager.connect(websocket, session_id)
+    # Get the current event loop
+    loop = asyncio.get_running_loop()
+    
     try:
         while True:
-            # Receive data from the tracker (Phone)
             data = await websocket.receive_json()
             
+            if data.get("action") == "generate_report":
+                # Pass the loop to the writer
+                stream = WebSocketWriter(session_id, manager, loop)
+                
+                with contextlib.redirect_stdout(stream):
+                    # run_in_threadpool handles the thread switching for you
+                    report = await run_in_threadpool(generate_ai_debrief, session_id)
+                
+                await manager.broadcast(session_id, {
+                    "type": "final_report",
+                    "content": report
+                })
+                continue
+            # --- EXISTING: Telemetry Logic ---
             if check_geofence(data['lat'], data['lng']):
                 data['alert'] = "breach"
             else:
                 data['alert'] = "safe"
             
-            # --- THE FIX: RUN DB SAVE IN BACKGROUND ---
-            # This ensures the map updates INSTANTLY even if the DB is slow
             asyncio.create_task(asyncio.to_thread(save_to_db, session_id, data))
-            
-            # Broadcast to dashboard IMMEDIATELY
             await manager.broadcast(session_id, data)
-            
-    except WebSocketDisconnect:
-        manager.disconnect(websocket, session_id)
+
     except Exception as e:
         print(f"WebSocket Error: {e}")
         manager.disconnect(websocket, session_id)

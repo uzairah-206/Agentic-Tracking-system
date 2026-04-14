@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Live Intelligence Tracker</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: 'Inter', system-ui, sans-serif; text-align: center; padding: 20px; background: #0f172a; color: #f8fafc; }
+        .card { background: #1e293b; border-radius: 16px; padding: 30px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); max-width: 400px; margin: 0 auto; }
+        #status { display: block; margin: 15px 0; font-weight: bold; padding: 8px; border-radius: 6px; background: #334155; }
+        .coords { font-family: monospace; color: #38bdf8; background: #0f172a; padding: 10px; border-radius: 8px; margin-top: 20px; font-size: 0.9rem; }
+        .pulse { width: 12px; height: 12px; background: #22c55e; border-radius: 50%; display: inline-block; margin-right: 8px; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); } 70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(34, 197, 94, 0); } 100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1><span class="pulse"></span>Live Feed</h1>
+        <p>Status: <span id="status">Initializing...</span></p>
+        
+        <div class="coords">
+            LAT: <span id="lat">0.000</span><br>
+            LNG: <span id="lng">0.000</span>
+        </div>
+        <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 15px;">
+            The agent is monitoring this connection. Do not close this tab.
+        </p>
+    </div>
+
+    <script>
+        const sessionId = "{{ session_id }}"; 
+        let ws;
+        let reconnectInterval = 3000; // 3 seconds
+
+        function connect() {
+            const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+            ws = new WebSocket(`${protocol}://${window.location.host}/ws/${sessionId}`);
+
+            ws.onopen = () => {
+                console.log("WebSocket Connected");
+                document.getElementById('status').innerText = "Streaming Intelligence";
+                document.getElementById('status').style.color = "#22c55e";
+                startTracking();
+            };
+
+            ws.onclose = () => {
+                document.getElementById('status').innerText = "Disconnected - Retrying...";
+                document.getElementById('status').style.color = "#f43f5e";
+                setTimeout(connect, reconnectInterval); // Auto-reconnect logic
+            };
+
+            ws.onerror = (err) => {
+                console.error("Socket Error:", err);
+                ws.close();
+            };
+        }
+
+        function startTracking() {
+            if ("geolocation" in navigator) {
+                navigator.geolocation.watchPosition((position) => {
+                    const { latitude, longitude, speed, heading } = position.coords;
+                    
+                    // Update UI for the user
+                    document.getElementById('lat').innerText = latitude.toFixed(5);
+                    document.getElementById('lng').innerText = longitude.toFixed(5);
+
+                    const payload = {
+                        lat: latitude,
+                        lng: longitude,
+                        speed: speed || 0,
+                        heading: heading || 0,
+                        timestamp: position.timestamp
+                    };
+                    
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify(payload));
+                    }
+                }, 
+                (err) => {
+                    document.getElementById('status').innerText = "GPS Blocked";
+                    document.getElementById('status').style.color = "#f97316";
+                }, 
+                { 
+                    enableHighAccuracy: true, 
+                    maximumAge: 0,
+                    timeout: 10000 
+                });
+            }
+        }
+
+        // Screen Wake Lock
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    await navigator.wakeLock.request('screen');
+                }
+            } catch (err) {
+                console.log("WakeLock failed");
+            }
+        }
+
+        // Initial launch
+        connect();
+        requestWakeLock();
+    </script>
+</body>
+</html>
